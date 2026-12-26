@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Abril & Liam — Una historia de dos</title>
+<style>
+:root{--ink:#241a3b;--pink:#ffb8d2;--cream:#fff4e8;--lav:#c9b8ff;--night:#19152f}
+*{box-sizing:border-box}body{margin:0;background:var(--night);color:var(--cream);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh;display:grid;place-items:center;padding:14px}
+#game{width:min(900px,100%);border:4px solid #76629d;background:#282044;box-shadow:0 0 0 5px #100d20,0 18px 60px #080611;overflow:hidden}
+header{padding:14px 16px;background:#33294f;border-bottom:3px solid #76629d;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:clamp(16px,3vw,23px);margin:0;color:#ffd4e5;text-shadow:2px 2px #7e4e83}#hud{font-size:12px;color:#e7d9ff}
+#screen{position:relative;background:#272044;min-height:410px;overflow:hidden}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;touch-action:none}
+#overlay{position:absolute;inset:0;background:#100d20d9;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
+.panel{max-width:560px;background:#34294e;border:3px solid #d6a8d5;box-shadow:6px 6px #171128;padding:22px 20px}
+.panel h2{color:#ffd4e5;margin:0 0 12px;font-size:clamp(20px,4vw,30px)}
+.panel p{line-height:1.65;font-size:14px;color:#fff0f5}
+button{font:inherit;font-weight:bold;color:#271b3d;background:#ffd1e2;border:0;border-bottom:4px solid #c47eaa;padding:12px 16px;cursor:pointer;margin:6px}
+button:active{transform:translateY(2px);border-bottom-width:2px}
+#controls{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;background:#211a38;border-top:3px solid #76629d}
+#pad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,38px);gap:4px}
+#pad button{margin:0;padding:0;background:#57466f;color:#fff;border-bottom-color:#352746}
+#pad button:nth-child(1){grid-column:2}#pad button:nth-child(2){grid-column:1;grid-row:2}#pad button:nth-child(3){grid-column:2;grid-row:2}#pad button:nth-child(4){grid-column:3;grid-row:2}
+#hint{font-size:11px;line-height:1.5;color:#d8c8ed;max-width:340px}
+#dialog{position:absolute;left:12px;right:12px;bottom:12px;background:#211932f2;border:3px solid #ffd1e2;padding:14px;display:none;box-shadow:4px 4px #100d20}
+#dialog p{font-size:13px;line-height:1.6;margin:0 0 10px}
+#dialog button{float:right;margin:0;padding:8px 12px}
+@media(max-width:560px){#screen{min-height:300px}#hint{font-size:10px}#controls{align-items:flex-start}}
+</style>
+</head>
+<body>
+<div id="game">
+<header><h1>♥ ABRIL & LIAM ♥</h1><div id="hud">RECUERDOS: <span id="count">0</span>/4</div></header>
+<div id="screen">
+<canvas id="world" width="720" height="420" aria-label="Juego pixel art"></canvas>
+<div id="overlay"><div class="panel">
+<h2>Una historia de dos</h2>
+<p>Hay recuerdos que parecen pequeños cuando pasan, pero con el tiempo se vuelven enormes.<br><br>Ayudá a Liam a recorrer este jardín, encontrar cuatro recuerdos y llegar hasta Abril.</p>
+<p style="color:#ffd4e5">WASD / flechas para moverte · En celular usá los controles</p>
+<button id="start">EMPEZAR A JUGAR ♥</button>
+</div></div>
+<div id="dialog"><p id="line"></p><button id="next">SEGUIR ▶</button></div>
+</div>
+<div id="controls"><div id="pad">
+<button data-dir="up">▲</button><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+</div><div id="hint">Explorá el jardín y acercate a los corazones brillantes para descubrir recuerdos. Cuando encuentres los cuatro, buscá a Abril.</div></div>
+</div>
+<script>
+const c=document.getElementById('world'),ctx=c.getContext('2d'),overlay=document.getElementById('overlay'),dialog=document.getElementById('dialog'),line=document.getElementById('line'),countEl=document.getElementById('count');
+const tile=30, keys={}, player={x:90,y:300,w:20,h:26,speed:2.4}, girl={x:630,y:90};
+const memories=[
+{x:210,y:90,text:"RECUERDO 1 · El comienzo\nA veces las mejores historias empiezan sin que nadie se dé cuenta. Primero una charla, después otra… y de pronto esa persona se vuelve parte de todos tus días."},
+{x:510,y:270,text:"RECUERDO 2 · La amistad\nAntes de ser pareja, también fueron compañeros, confidentes y mejores amigos. Lo lindo es que esa parte de la historia sigue estando."},
+{x:330,y:180,text:"RECUERDO 3 · Los momentos\nNo hacen falta planes enormes: una salida, una foto, una risa o un rato juntos pueden terminar siendo recuerdos favoritos."},
+{x:600,y:360,text:"RECUERDO 4 · Elegirse\nUna relación también se construye en los detalles: acompañarse, escucharse, tener paciencia y seguir creando momentos."}
+];
+let found=new Set(),started=false,finished=false,dialogQueue=[],current=0;
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function drawTree(x,y){rect(x+9,y+17,12,23,'#704b51');rect(x,y,30,27,'#356b62');rect(x+5,y-7,20,20,'#47866f');rect(x+8,y+5,5,5,'#8dbb82')}
+function drawHeart(x,y){ctx.fillStyle='#ff8dbb';ctx.font='bold 24px monospace';ctx.textAlign='center';ctx.fillText('♥',x,y+8);ctx.fillStyle='#ffe2ed';ctx.fillRect(x-2,y-12,3,3)}
+function drawPerson(x,y,kind){ // compact pixel sprites
+  if(kind==='liam'){
+    rect(x+4,y,12,5,'#7b4a3d');rect(x+2,y+4,16,6,'#9a624a');rect(x+4,y+7,3,3,'#241a3b');rect(x+13,y+7,3,3,'#241a3b');
+    rect(x+3,y+11,14,9,'#17152f');rect(x+1,y+12,3,8,'#17152f');rect(x+16,y+12,3,8,'#17152f');
+    rect(x+4,y+20,5,6,'#d8c5b5');rect(x+11,y+20,5,6,'#d8c5b5');
+    rect(x+3,y+5,15,2,'#241a3b');rect(x+1,y+7,3,3,'#241a3b'); // glasses
+  }else{
+    rect(x+3,y,14,5,'#5a382e');rect(x+1,y+4,18,8,'#a96f4e');rect(x+5,y+8,3,3,'#241a3b');rect(x+13,y+8,3,3,'#241a3b');
+    rect(x+2,y+4,3,17,'#654334');rect(x+15,y+4,4,17,'#654334');
+    rect(x+3,y+12,14,8,'#a8c9ec');rect(x+1,y+13,3,8,'#a8c9ec');rect(x+16,y+13,3,8,'#a8c9ec');
+    rect(x+4,y+20,5,6,'#e8c9ae');rect(x+11,y+20,5,6,'#e8c9ae');
+  }
+}
+function draw(){
+ ctx.clearRect(0,0,720,420);
+ // grass
+ rect(0,0,720,420,'#355f58');
+ for(let y=0;y<420;y+=30)for(let x=0;x<720;x+=30){if(((x/30+y/30)%3)===0)rect(x+4,y+5,3,3,'#477565')}
+ // paths
+ rect(0,180,720,60,'#9b806e');rect(300,0,60,420,'#9b806e');
+ for(let x=0;x<720;x+=30){rect(x+5,193,5,3,'#bda28a');rect(x+18,222,4,3,'#bda28a')}
+ for(let y=0;y<420;y+=30){rect(318,y+5,4,4,'#bda28a')}
+ // pond and flowers
+ rect(440,35,155,70,'#4f91a0');rect(450,43,130,8,'#79b6bd');rect(468,80,9,4,'#b2e0d9');
+ [[45,45],[80,345],[260,350],[410,330],[680,190],[650,40],[120,130],[390,70]].forEach(([x,y],i)=>{rect(x,y,5,5,i%2?'#f5a9c9':'#f7d78d');rect(x+5,y+4,4,4,'#fff0d9')});
+ [[30,40],[660,40],[30,350],[660,340],[420,20],[540,330]].forEach(([x,y])=>drawTree(x,y));
+ // warm lanterns
+ [[150,150],[570,145],[390,290]].forEach(([x,y])=>{rect(x+10,y,3,22,'#59445c');rect(x+5,y-5,13,12,'#ffd68c');rect(x+8,y-2,7,6,'#fff1bd')});
+ memories.forEach((m,i)=>{if(!found.has(i))drawHeart(m.x,m.y)});
+ drawPerson(player.x,player.y,'liam');drawPerson(girl.x,girl.y,'abril');
+ ctx.fillStyle='#fff1d6';ctx.font='12px monospace';ctx.textAlign='center';ctx.fillText('LIAM',player.x+10,player.y-7);ctx.fillText('ABRIL',girl.x+10,girl.y-7);
+ if(found.size===4){ctx.fillStyle='#ffe0ed';ctx.font='bold 13px monospace';ctx.fillText('♥ ACERCATE A ABRIL ♥',girl.x+10,girl.y-22)}
+}
+function showDialog(texts){dialogQueue=texts.split('\n\n');current=0;line.textContent=dialogQueue[current];dialog.style.display='block';}
+document.getElementById('next').onclick=()=>{current++;if(current<dialogQueue.length){line.textContent=dialogQueue[current]}else{dialog.style.display='none';if(found.size===4&&Math.hypot(player.x-girl.x,player.y-girl.y)<42&&!finished)finale();}};
+function finale(){finished=true;overlay.style.display='flex';overlay.innerHTML=`<div class="panel"><h2>♥ Abril & Liam ♥</h2><p>¡Encontraste todos los recuerdos!</p><p>Y si algo demuestra esta aventura, es que la historia no se trata solamente de cómo empezó, sino de todo lo lindo que todavía queda por vivir.</p><p style="color:#ffd4e5">Abril, gracias por cada charla, cada risa y cada momento compartido. Ojalá sigamos llenando juntos muchos capítulos más.</p><p>— Liam</p><button onclick="location.reload()">VOLVER A JUGAR ↻</button></div>`;}
+function update(){
+ if(!started||dialog.style.display==='block'||finished)return;
+ let dx=0,dy=0;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;
+ if(dx&&dy){dx*=.707;dy*=.707}
+ player.x=Math.max(5,Math.min(695,player.x+dx*player.speed));player.y=Math.max(5,Math.min(390,player.y+dy*player.speed));
+ memories.forEach((m,i)=>{if(!found.has(i)&&Math.hypot(player.x-m.x,player.y-m.y)<27){found.add(i);countEl.textContent=found.size;showDialog(m.text)}});
+ if(found.size===4&&Math.hypot(player.x-girl.x,player.y-girl.y)<34){showDialog("ABRIL: ¡Llegaste! ♥\n\nLIAM: Encontré todos los recuerdos… pero creo que mi favorito es el que todavía no vivimos.\n\nABRIL: Entonces sigamos escribiendo la historia.");}
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+document.getElementById('start').onclick=()=>{started=true;overlay.style.display='none';showDialog("LIAM: Qué lindo volver a recorrer nuestra historia.\n\nBuscá los cuatro corazones escondidos por el jardín. Cada uno guarda un recuerdo.");};
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+document.addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('#pad button').forEach(b=>{const k={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'}[b.dataset.dir];b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+draw();loop();
+</script>
+</body></html>
